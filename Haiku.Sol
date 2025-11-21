@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.29;
+
+import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+
+contract HaikuNFT is ERC721, Ownable {
+    // Custom errors
+    error HaikuNotUnique();
+    error NotYourHaiku(uint256 haikuId);
+    error NoHaikusShared();
+    
+    // Struct to store haiku data
+    struct Haiku {
+        address author;
+        string line1;
+        string line2;
+        string line3;
+    }
+    
+    // Public array to store all haikus
+    Haiku[] public haikus;
+    
+    // Public mapping to relate shared haikus: recipient address => array of haiku IDs
+    mapping(address => uint256[]) public sharedHaikus;
+    
+    // Public counter for tracking total haikus and serving as next ID
+    // Starts at 1 so first haiku gets ID 1 (not 0)
+    uint256 public counter = 1;
+    
+    // Mapping to track used lines for uniqueness check
+    mapping(string => bool) private usedLines;
+    
+    // Events
+    event HaikuMinted(uint256 indexed haikuId, address indexed author);
+    event HaikuShared(uint256 indexed haikuId, address indexed from, address indexed to);
+    
+    constructor() ERC721("HaikuNFT", "HAIKU") Ownable(msg.sender) {}
+    
+    /**
+     * @dev Mint a new Haiku NFT
+     * @param line1 First line of the haiku
+     * @param line2 Second line of the haiku
+     * @param line3 Third line of the haiku
+     */
+    function mintHaiku(
+        string memory line1,
+        string memory line2,
+        string memory line3
+    ) external {
+        // Check uniqueness - all lines must be unique across all haikus
+        if (usedLines[line1] || usedLines[line2] || usedLines[line3]) {
+            revert HaikuNotUnique();
+        }
+        
+        // Create new haiku
+        Haiku memory newHaiku = Haiku({
+            author: msg.sender,
+            line1: line1,
+            line2: line2,
+            line3: line3
+        });
+        
+        // Add haiku to array
+        haikus.push(newHaiku);
+        
+        // Mark lines as used
+        usedLines[line1] = true;
+        usedLines[line2] = true;
+        usedLines[line3] = true;
+        
+        // Mint NFT with current counter as token ID
+        _mint(msg.sender, counter);
+        
+        emit HaikuMinted(counter, msg.sender);
+        
+        // Increment counter for next haiku
+        counter++;
+    }
+    
+    /**
+     * @dev Share a haiku with another address
+     * @param _to Address to share the haiku with
+     * @param haikuId ID of the haiku to share
+     */
+    function shareHaiku(address _to, uint256 haikuId) public {
+        // Check if sender owns the haiku NFT
+        if (ownerOf(haikuId) != msg.sender) {
+            revert NotYourHaiku(haikuId);
+        }
+        
+        // Add haiku to recipient's shared haikus
+        sharedHaikus[_to].push(haikuId);
+        
+        emit HaikuShared(haikuId, msg.sender, _to);
+    }
+    
+    /**
+     * @dev Get all haikus shared with the caller
+     * @return Array of haikus shared with the caller
+     */
+    function getMySharedHaikus() public view returns (Haiku[] memory) {
+        uint256[] memory sharedIds = sharedHaikus[msg.sender];
+        
+        // Check if caller has any shared haikus
+        if (sharedIds.length == 0) {
+            revert NoHaikusShared();
+        }
+        
+        // Create array to return haikus
+        Haiku[] memory mySharedHaikus = new Haiku[](sharedIds.length);
+        
+        // Populate array with haiku data
+        for (uint256 i = 0; i < sharedIds.length; i++) {
+            // Haiku IDs start at 1, but array indices start at 0
+            mySharedHaikus[i] = haikus[sharedIds[i] - 1];
+        }
+        
+        return mySharedHaikus;
+    }
+    
+    /**
+     * @dev Get the total number of minted haikus
+     * @return Total number of haikus minted
+     */
+    function totalHaikus() public view returns (uint256) {
+        return haikus.length;
+    }
+    
+    /**
+     * @dev Get a specific haiku by ID
+     * @param haikuId ID of the haiku to retrieve
+     * @return The haiku data
+     */
+    function getHaiku(uint256 haikuId) public view returns (Haiku memory) {
+        require(haikuId >= 1 && haikuId < counter, "Haiku does not exist");
+        return haikus[haikuId - 1];
+    }
+    
+    /**
+     * @dev Get shared haiku IDs for a specific address
+     * @param user Address to check shared haikus for
+     * @return Array of haiku IDs shared with the user
+     */
+    function getSharedHaikuIds(address user) public view returns (uint256[] memory) {
+        return sharedHaikus[user];
+    }
+    
+    /**
+     * @dev Check if a line has been used before
+     * @param line The line to check
+     * @return Whether the line has been used
+     */
+    function isLineUsed(string memory line) public view returns (bool) {
+        return usedLines[line];
+    }
+}
